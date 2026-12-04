@@ -1,0 +1,30 @@
+# === 機密情報・設定ファイル（APIキー等を含むため絶対に公開しない） ===
+config.json
+.env
+*.env
+
+# === 個人データ・制作物・作業ファイル ===
+dict.txt
+topics.md
+used_topics.json
+chars/
+docs/
+scripts/
+recordings/
+images/
+backgrounds/
+bgm/
+fonts/
+tmp/
+
+# === 同梱しない外部ツール・キャッシュ ===
+Irodori-TTS-Server/
+openjtalk/
+cache/
+node_modules/
+
+# === OS・エディタの一時ファイル ===
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

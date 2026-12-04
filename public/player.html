@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>しゃべかみ 紙芝居プレイヤー</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #111827;
+    --panel2: #1a2336;
+    --log-item-bg: #0d1424;
+    --log-item-hover: #152038;
+    --log-item-act: #1b2844;
+    --log-head-bg: #141d30;
+    --border: #28354f;
+    --border-soft: #1e293b;
+    --text: #f1f5f9;
+    --log-body: #e2e8f0;
+    --muted: #94a3b8;
+    --ok: #34d399;
+    --btn-hover: #263554;
+  }
+  body.light {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --panel2: #f8fafc;
+    --log-item-bg: #f8fafc;
+    --log-item-hover: #eef2f6;
+    --log-item-act: #ffffff;
+    --log-head-bg: #f8fafc;
+    --border: #cbd5e1;
+    --border-soft: #e2e8f0;
+    --text: #0f172a;
+    --log-body: #1e293b;
+    --muted: #64748b;
+    --ok: #059669;
+    --btn-hover: #e2e8f0;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, "Microsoft YaHei", "PingFang SC", "Malgun Gothic", sans-serif;
+    height: 100vh; display: flex; flex-direction: column; gap: 10px; overflow: hidden;
+    transition: background 0.15s, color 0.15s;
+  }
+  @media (max-width: 960px) { body { height: auto; overflow: auto; } }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; flex-shrink: 0;
+  }
+  .top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; }
+  .top-left h1 { margin: 0; font-size: 16px; white-space: nowrap; }
+  .top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  select, button, input[type="number"] {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-family: inherit;
+  }
+  button { cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; transition: background 0.15s; }
+  button:hover { background: var(--btn-hover); }
+  button.primary { background: #059669; border-color: #059669; color: #fff; }
+  button.primary:hover { background: #047857; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.35fr 0.85fr; gap: 12px; }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+
+  .stage-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .stage-wrap {
+    flex: 1; min-height: 240px;
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--border);
+    background: #050811;
+    display: flex; align-items: center; justify-content: center;
+    container-type: size;
+  }
+  @media (max-width: 960px) {
+    .stage-wrap { flex: none; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; }
+  }
+
+  .stage-box {
+    position: relative;
+    width: min(100cqw, calc(100cqh * 16 / 9));
+    height: min(100cqh, calc(100cqw * 9 / 16));
+    background: radial-gradient(circle at 50% 35%, #1e293b 0%, #0b1120 70%, #050811 100%);
+    background-size: cover; background-position: center; background-repeat: no-repeat;
+    display: flex; flex-direction: column; justify-content: flex-end; color: #f1f5f9;
+    overflow: hidden;
+  }
+  .stage-dim { position: absolute; inset: 0; background: rgba(7, 11, 20, 0); pointer-events: none; }
+
+  .chars-layer {
+    position: absolute; inset: 0 0 98px 0; display: grid; grid-template-columns: 1fr 1fr;
+    align-items: end; padding: 14px 24px 0; gap: 20px; pointer-events: none;
+  }
+  .char-slot {
+    height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    transition: transform 0.22s ease, filter 0.22s ease, opacity 0.22s ease;
+    filter: brightness(0.60) saturate(0.75); transform: scale(0.96); transform-origin: bottom center;
+  }
+  .char-slot.speaking { filter: brightness(1.04) saturate(1.05); transform: scale(1.03); z-index: 2; }
+  .char-slot.speaking.bobbing img,
+  .char-slot.speaking.bobbing .char-placeholder { animation: talkBob 0.55s ease-in-out infinite alternate; }
+  @keyframes talkBob { from { transform: translateY(0); } to { transform: translateY(-6px); } }
+
+  .char-scale-wrap {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    transform-origin: bottom center;
+    transition: transform 0.15s ease;
+  }
+  .char-slot img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.65)); }
+  .char-slot.no-shadow img { filter: none; }
+  .char-slot.no-shadow .char-placeholder { box-shadow: none !important; }
+
+  .char-placeholder {
+    width: 185px; height: 235px; border-radius: 16px 16px 10px 10px;
+    background: rgba(15, 23, 42, 0.88); border: 2px solid #475569;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px; margin-bottom: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+  }
+  .char-avatar-circle {
+    width: 68px; height: 68px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 800;
+  }
+  .char-emo-face { font-size: 36px; line-height: 1.1; min-height: 40px; display: flex; align-items: center; justify-content: center; }
+  .char-emo-idle { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #cbd5e1; }
+
+  .subtitle-bar {
+    position: relative; z-index: 5; margin: 0 14px 12px; padding: 11px 15px 12px;
+    background: rgba(9, 13, 24, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.55);
+    min-height: 94px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .speaker-badge { display: inline-flex; align-items: center; padding: 2px 11px; border-radius: 6px; font-size: 13px; font-weight: 800; background: #94a3b8; }
+  .sub-actions { display: flex; gap: 6px; align-items: center; }
+  .copy-mini {
+    padding: 3px 8px; font-size: 11px; background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.20); border-radius: 6px; color: #e2e8f0;
+  }
+  .copy-mini:hover { background: rgba(255,255,255,0.20); }
+  .sub-text { font-size: clamp(14px, 1.55cqw, 18px); font-weight: 600; line-height: 1.5; color: #f8fafc; user-select: text; cursor: text; word-break: break-word; }
+
+  .controls-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+  }
+  .seek-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .seek-row input[type="range"] { flex: 1; accent-color: #0284c7; cursor: pointer; }
+  .btn-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .check-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .num-inline { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); }
+  .num-inline input { width: 58px; padding: 4px 6px; font-size: 12px; }
+
+  .log-col {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    display: flex; flex-direction: column; min-height: 360px; overflow: hidden;
+  }
+  .log-header {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    background: var(--log-head-bg);
+  }
+  .log-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .log-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .log-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .log-empty { margin: auto; text-align: center; color: var(--muted); font-size: 13px; padding: 24px; line-height: 1.7; }
+
+  .log-item {
+    position: relative; padding: 9px 11px; border-radius: 10px;
+    background: var(--log-item-bg); border: 1px solid var(--border-soft);
+    transition: background 0.2s, border-color 0.2s, box-shadow 0.2s; cursor: pointer;
+  }
+  .log-item:hover { background: var(--log-item-hover); }
+  .log-item.active { background: var(--log-item-act); }
+  .log-item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .log-sp { font-size: 12.5px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+  .now-pill { font-size: 10px; padding: 1px 7px; border-radius: 999px; font-weight: 700; }
+  .log-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log-body { font-size: 13.5px; line-height: 1.55; color: var(--log-body); user-select: text; cursor: text; word-break: break-word; }
+  .log-copy-btn {
+    padding: 2px 6px; font-size: 10.5px; background: var(--panel2);
+    border: 1px solid var(--border); color: var(--muted); border-radius: 5px;
+  }
+  .log-copy-btn:hover { color: var(--text); background: var(--btn-hover); }
+</style>
+</head>
+<body class="light">
+
+<header class="topbar">
+  <div class="top-left">
+    <h1>🎬 しゃべかみ プレイヤー</h1>
+    <select id="prog-select" style="min-width:250px; max-width:460px; flex:1;">
+      <option value="">番組を読み込み中...</option>
+    </select>
+    <button type="button" id="btn-reload">🔄 更新</button>
+  </div>
+  <div class="top-right">
+    <select id="bg-select" title="初期背景画像">
+      <option value="">初期背景：ダークスタジオ(標準)</option>
+    </select>
+    <button type="button" id="btn-theme-toggle">🌙 ダーク切替</button>
+    <a href="/" style="text-decoration:none;"><button type="button">🎙️ スタジオへ戻る</button></a>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="stage-col">
+    <div class="stage-wrap">
+      <div class="stage-box" id="stage-box">
+        <div class="stage-dim"></div>
+        <div class="chars-layer">
+          <div class="char-slot" id="slot-a"></div>
+          <div class="char-slot" id="slot-b"></div>
+        </div>
+        <div class="subtitle-bar" id="subtitle-bar">
+          <div class="sub-head">
+            <span class="speaker-badge" id="sub-speaker">待機中</span>
+            <div class="sub-actions">
+              <span id="copy-toast" style="font-size:11px; color:#34d399; opacity:0; transition:opacity 0.2s;">コピーしました</span>
+              <button type="button" class="copy-mini" id="btn-copy-sub">📋 字幕をコピー</button>
+            </div>
+          </div>
+          <div class="sub-text" id="sub-text">上のリストから番組を選んで「▶ 再生」を押してください。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls-card">
+      <div class="seek-row">
+        <span id="time-cur">00:00</span>
+        <input type="range" id="seek-bar" min="0" max="100" step="0.1" value="0">
+        <span id="time-dur">00:00</span>
+      </div>
+      <div class="btn-row">
+        <div class="btn-group">
+          <button type="button" class="primary" id="btn-play">▶ 再生</button>
+          <button type="button" id="btn-prev" disabled>⏮ 前のセリフ</button>
+          <button type="button" id="btn-next" disabled>⏭ 次のセリフ</button>
+        </div>
+        <div class="btn-group">
+          <label class="num-inline" title="左キャラの大きさ%">A:<input type="number" id="pl-scale-a" min="40" max="150" step="5" value="100">%</label>
+          <label class="num-inline" title="右キャラの大きさ%">B:<input type="number" id="pl-scale-b" min="40" max="150" step="5" value="100">%</label>
+          <label class="check-inline">
+            <input type="checkbox" id="pl-shadow" checked>
+            <span>影</span>
+          </label>
+          <label class="check-inline">
+            <input type="checkbox" id="chk-bob" checked>
+            <span>揺れ</span>
+          </label>
+          <select id="speed-select" title="再生速度">
+            <option value="0.8">0.8x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.15">1.15x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="log-col">
+    <div class="log-header">
+      <div class="log-title">
+        <span>📜 バックログ</span>
+        <span id="log-count" style="font-size:11px; color:var(--muted); font-weight:400;">(ネタバレ防止中)</span>
+      </div>
+      <div class="log-controls">
+        <button type="button" id="btn-sort-order" style="padding:4px 9px; font-size:11.5px;">⬇ 下が最新</button>
+        <label class="check-inline" title="新しいセリフが出た時に自動スクロールします">
+          <input type="checkbox" id="chk-autoscroll" checked>
+          <span>自動追従</span>
+        </label>
+      </div>
+    </div>
+    <div class="log-list" id="log-list">
+      <div class="log-empty">
+        まだセリフはありません。<br>
+        再生が進むと、ここに過去のセリフだけが表示されます。<br>
+        （これからの展開は隠されているのでご安心ください）
+      </div>
+    </div>
+  </aside>
+</div>
+
+<audio id="audio-el" preload="metadata"></audio>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function applyTheme(theme) {
+  const isLight = theme !== 'dark';
+  document.body.classList.toggle('light', isLight);
+  $('btn-theme-toggle').textContent = isLight ? '🌙 ダーク切替' : '☀️ ライト切替';
+}
+applyTheme(localStorage.getItem('shabekami_theme') || 'light');
+$('btn-theme-toggle').addEventListener('click', () => {
+  const next = document.body.classList.contains('light') ? 'dark' : 'light';
+  localStorage.setItem('shabekami_theme', next);
+  applyTheme(next);
+  renderBacklog(false);
+});
+
+const EMOTION_CANDIDATES = {
+  smirk: ['smirk', 'ニヤリ', '得意', 'smile', '笑顔', 'normal', '通常'],
+  smile: ['smile', '笑顔', '笑', 'happy', 'normal', '通常'],
+  angry: ['angry', '怒り', '怒', 'mad', 'normal', '通常'],
+  annoyed: ['annoyed', '呆れ', 'ジト目', 'jito', 'angry', 'normal', '通常'],
+  think: ['think', '考え', '悩', 'hmm', 'normal', '通常'],
+  surprised: ['surprised', 'blush', '驚き', '照れ', 'shock', 'normal', '通常'],
+  sad: ['sad', '悲しみ', '悲', 'cry', '泣', 'normal', '通常'],
+  normal: ['normal', '通常', 'default', 'base']
+};
+
+let recordings = [];
+let assets = { dirNames: [], imageDirs: {}, backgrounds: [] };
+let appConfig = {};
+let timeline = null;
+let activeIdx = -1;
+let revealedMaxIdx = -1;
+let sortNewestTop = localStorage.getItem('shabekami_log_newest_top') === '1';
+
+const urlParams = new URLSearchParams(location.search);
+let pendingOverride = {
+  used: false,
+  bg: urlParams.has('bg') ? urlParams.get('bg') : null,
+  sa: urlParams.has('sa') ? Number(urlParams.get('sa')) : null,
+  sb: urlParams.has('sb') ? Number(urlParams.get('sb')) : null,
+  sh: urlParams.has('sh') ? urlParams.get('sh') !== '0' : null
+};
+
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+function parseHexRgb(hex) {
+  const m = String(hex || '').trim().match(/^#?([0-9a-f]{6})$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+function isLightBgColor(hex) {
+  const c = parseHexRgb(hex);
+  if (!c) return false;
+  return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 148;
+}
+function hexToRgba(hex, alpha) {
+  const c = parseHexRgb(hex);
+  if (!c) return `rgba(148, 163, 184, ${alpha})`;
+  return `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`;
+}
+function getReadableTextColor(hex) {
+  const isLightMode = document.body.classList.contains('light');
+  const c = parseHexRgb(hex);
+  if (!c) return isLightMode ? '#0f172a' : '#f1f5f9';
+  const lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  if (isLightMode && lum > 155) {
+    return `rgb(${Math.round(c.r * 0.58)}, ${Math.round(c.g * 0.55)}, ${Math.round(c.b * 0.45)})`;
+  }
+  return hex;
+}
+
+function findMatchingPresetChar(charName) {
+  const presets = Array.isArray(appConfig?.presets) ? appConfig.presets : [];
+  for (const p of presets) {
+    if (p.charA?.name === charName) return p.charA;
+    if (p.charB?.name === charName) return p.charB;
+  }
+  return null;
+}
+
+function resolveImageDir(charObj) {
+  const dirs = assets.dirNames || [];
+  if (!dirs.length) return '';
+  const latest = findMatchingPresetChar(charObj?.name);
+  const candidates = [latest?.imageDir, charObj?.imageDir, charObj?.name].filter(Boolean);
+  for (const c of candidates) if (dirs.includes(c)) return c;
+  const baseName = String(charObj?.name || '').trim();
+  if (baseName.length >= 2) {
+    const partial = dirs.find((d) => d.includes(baseName.slice(0, 2)) || baseName.includes(d));
+    if (partial) return partial;
+  }
+  return '';
+}
+
+function resolveEmotionImageUrl(dirName, emotion) {
+  if (!dirName) return '';
+  const files = assets.imageDirs?.[dirName] || [];
+  if (!files.length) return '';
+  const stems = files.map((f) => ({ file: f, stem: f.replace(/\.[^.]+$/, '').toLowerCase() }));
+  const prefs = EMOTION_CANDIDATES[emotion] || EMOTION_CANDIDATES.normal;
+  for (const p of prefs) {
+    const found = stems.find((x) => x.stem === p.toLowerCase());
+    if (found) return `/images/${encodeURIComponent(dirName)}/${encodeURIComponent(found.file)}`;
+  }
+  return `/images/${encodeURIComponent(dirName)}/${encodeURIComponent(files[0])}`;
+}
+
+function getEffectiveCharInfo(side) {
+  if (!timeline) return { name: side === 'A' ? 'キャラA' : 'キャラB', color: side === 'A' ? '#fb7185' : '#38bdf8', imageDir: '' };
+  const base = side === 'A' ? timeline.charA : timeline.charB;
+  const latest = findMatchingPresetChar(base?.name);
+  return {
+    name: base?.name || (side === 'A' ? 'キャラA' : 'キャラB'),
+    color: latest?.color || base?.color || (side === 'A' ? '#fb7185' : '#38bdf8'),
+    imageDir: resolveImageDir(base)
+  };
+}
+
+function renderCharacterSlot(side, isSpeaking, emotion, emoji) {
+  const slot = $(side === 'A' ? 'slot-a' : 'slot-b');
+  const info = getEffectiveCharInfo(side);
+  const imgUrl = resolveEmotionImageUrl(info.imageDir, emotion);
+  const bobClass = $('chk-bob').checked ? 'bobbing' : '';
+  const shadowClass = $('pl-shadow').checked ? '' : 'no-shadow';
+  const scalePct = Math.max(40, Math.min(150, Number($(side === 'A' ? 'pl-scale-a' : 'pl-scale-b').value) || 100));
+  const scaleCss = `transform: scale(${(scalePct / 100).toFixed(2)});`;
+
+  slot.className = `char-slot ${isSpeaking ? 'speaking ' + bobClass : ''} ${shadowClass}`.trim();
+
+  if (imgUrl) {
+    const curImg = slot.querySelector('img');
+    const curWrap = slot.querySelector('.char-scale-wrap');
+    if (curImg && curImg.dataset.url === imgUrl && curWrap) {
+      curWrap.style.transform = `scale(${(scalePct / 100).toFixed(2)})`;
+      return;
+    }
+    slot.innerHTML = `<div class="char-scale-wrap" style="${scaleCss}"><img src="${imgUrl}" data-url="${imgUrl}" alt="${escapeHtml(info.name)}"></div>`;
+  } else {
+    const initial = escapeHtml((info.name || side).slice(0, 1));
+    const initTxtCol = isLightBgColor(info.color) ? '#070b14' : '#ffffff';
+    const faceHtml = isSpeaking
+      ? (emoji ? `<div class="char-emo-face">${escapeHtml(emoji)}</div>` : `<div class="char-emo-idle">話し中</div>`)
+      : `<div class="char-emo-idle">待機中</div>`;
+    slot.innerHTML = `
+      <div class="char-scale-wrap" style="${scaleCss}">
+        <div class="char-placeholder" style="border-color:${escapeHtml(info.color)}; box-shadow:0 0 ${isSpeaking ? '22px' : '8px'} ${hexToRgba(info.color, isSpeaking ? 0.45 : 0.15)};">
+          <div class="char-avatar-circle" style="background:${escapeHtml(info.color)}; color:${initTxtCol};">${initial}</div>
+          <div style="font-size:13.5px; font-weight:700; color:#f8fafc;">${escapeHtml(info.name)}</div>
+          ${faceHtml}
+        </div>
+      </div>
+    `;
+  }
+}
+
+function resolveStageBgAtIndex(idx) {
+  let bg = $('bg-select').value || '';
+  if (timeline && Array.isArray(timeline.entries) && idx >= 0) {
+    for (let i = 0; i <= idx && i < timeline.entries.length; i++) {
+      const b = timeline.entries[i].bg;
+      if (b) bg = (b === '__none__') ? '' : b;
+    }
+  }
+  $('stage-box').style.backgroundImage = bg ? `url('/backgrounds/${encodeURIComponent(bg)}')` : '';
+}
+
+function showCopyToast() {
+  const el = $('copy-toast');
+  el.style.opacity = '1';
+  setTimeout(() => { el.style.opacity = '0'; }, 1400);
+}
+async function copyTextSafe(text) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showCopyToast();
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+    showCopyToast();
+  }
+}
+
+function updateStageForIndex(idx) {
+  if (!timeline) return;
+  const charA = getEffectiveCharInfo('A');
+  const charB = getEffectiveCharInfo('B');
+  resolveStageBgAtIndex(idx);
+
+  if (idx < 0 || !timeline.entries[idx]) {
+    renderCharacterSlot('A', false, 'normal', '');
+    renderCharacterSlot('B', false, 'normal', '');
+    $('sub-speaker').textContent = timeline.title || 'オープニング';
+    $('sub-speaker').style.background = '#94a3b8';
+    $('sub-speaker').style.color = '#070b14';
+    $('sub-text').textContent = '（スタート待機中…）';
+    $('subtitle-bar').style.borderColor = 'rgba(148, 163, 184, 0.25)';
+    return;
+  }
+
+  const entry = timeline.entries[idx];
+  const isA = entry.speaker === 'A';
+  const spInfo = isA ? charA : charB;
+
+  renderCharacterSlot('A', isA, isA ? entry.emotion : 'normal', isA ? entry.emoji : '');
+  renderCharacterSlot('B', !isA, !isA ? entry.emotion : 'normal', !isA ? entry.emoji : '');
+
+  $('sub-speaker').textContent = spInfo.name;
+  $('sub-speaker').style.background = spInfo.color;
+  $('sub-speaker').style.color = isLightBgColor(spInfo.color) ? '#070b14' : '#ffffff';
+  $('sub-text').textContent = entry.display;
+  $('subtitle-bar').style.borderColor = hexToRgba(spInfo.color, 0.7);
+}
+
+function renderBacklog(scrollToActive = false) {
+  const listEl = $('log-list');
+  if (!timeline || revealedMaxIdx < 0) {
+    $('log-count').textContent = '(ネタバレ防止中)';
+    listEl.innerHTML = `
+      <div class="log-empty">
+        まだセリフはありません。<br>
+        再生が進むと、ここに過去のセリフだけが表示されます。<br>
+        （これからの展開は隠されているのでご安心ください）
+      </div>`;
+    return;
+  }
+
+  $('log-count').textContent = `(${revealedMaxIdx + 1} / ${timeline.entries.length} セリフ公開済)`;
+  const charA = getEffectiveCharInfo('A');
+  const charB = getEffectiveCharInfo('B');
+  const isLightMode = document.body.classList.contains('light');
+
+  const indices = [];
+  if (sortNewestTop) { for (let i = revealedMaxIdx; i >= 0; i--) indices.push(i); }
+  else { for (let i = 0; i <= revealedMaxIdx; i++) indices.push(i); }
+
+  listEl.innerHTML = indices.map((i) => {
+    const e = timeline.entries[i];
+    const sp = e.speaker === 'A' ? charA : charB;
+    const textCol = getReadableTextColor(sp.color);
+    const pillTxtCol = isLightBgColor(sp.color) ? '#070b14' : '#ffffff';
+    const isAct = (i === activeIdx);
+    const activeStyle = isAct
+      ? `border:2px solid ${escapeHtml(sp.color)}; background:${hexToRgba(sp.color, isLightMode ? 0.12 : 0.16)}; box-shadow:0 0 12px ${hexToRgba(sp.color, 0.25)};`
+      : `border-left:4px solid ${hexToRgba(sp.color, 0.7)};`;
+
+    return `
+      <div class="log-item ${isAct ? 'active' : ''}" data-idx="${i}" style="${activeStyle}">
+        <div class="log-item-head">
+          <div class="log-sp" style="color:${escapeHtml(textCol)};">
+            <span>${escapeHtml(sp.name)}</span>
+            ${e.emoji ? `<span style="font-weight:400;">${escapeHtml(e.emoji)}</span>` : ''}
+            ${isAct ? `<span class="now-pill" style="background:${escapeHtml(sp.color)}; color:${pillTxtCol};">▶ 再生中</span>` : ''}
+          </div>
+          <div class="log-meta">
+            <span>${formatTime(e.startSec)}</span>
+            <button type="button" class="log-copy-btn" data-copy-idx="${i}" title="このセリフをコピー">📋</button>
+          </div>
+        </div>
+        <div class="log-body">${escapeHtml(e.display)}</div>
+      </div>
+    `;
+  }).join('');
+
+  if (scrollToActive && $('chk-autoscroll').checked && activeIdx >= 0) {
+    const actEl = listEl.querySelector(`.log-item[data-idx="${activeIdx}"]`);
+    if (actEl) actEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function syncPlaybackPosition(forceRender = false) {
+  if (!timeline || !timeline.entries.length) return;
+  const audio = $('audio-el');
+  const t = audio.currentTime || 0;
+  $('time-cur').textContent = formatTime(t);
+  if (!$('seek-bar').matches(':active')) $('seek-bar').value = t;
+
+  let newIdx = -1;
+  for (let i = 0; i < timeline.entries.length; i++) {
+    if (timeline.entries[i].startSec <= t + 0.06) newIdx = i;
+    else break;
+  }
+
+  let changed = forceRender;
+  if (newIdx > revealedMaxIdx) { revealedMaxIdx = newIdx; changed = true; }
+  if (newIdx !== activeIdx) { activeIdx = newIdx; changed = true; }
+  if (changed) { updateStageForIndex(activeIdx); renderBacklog(true); }
+}
+
+function applyStageControlsForTimeline() {
+  const bgs = assets.backgrounds || [];
+  let bg = timeline?.stage?.bgFile ?? appConfig?.stage?.bgFile ?? '';
+  let sa = timeline?.stage?.scaleA ?? appConfig?.stage?.scaleA ?? 100;
+  let sb = timeline?.stage?.scaleB ?? appConfig?.stage?.scaleB ?? 100;
+  let sh = timeline?.stage?.shadow ?? appConfig?.stage?.shadow ?? true;
+
+  if (!pendingOverride.used) {
+    pendingOverride.used = true;
+    if (pendingOverride.bg !== null) bg = pendingOverride.bg;
+    if (pendingOverride.sa !== null && !Number.isNaN(pendingOverride.sa)) sa = pendingOverride.sa;
+    if (pendingOverride.sb !== null && !Number.isNaN(pendingOverride.sb)) sb = pendingOverride.sb;
+    if (pendingOverride.sh !== null) sh = pendingOverride.sh;
+  }
+
+  $('bg-select').value = (bg && bgs.includes(bg)) ? bg : '';
+  $('pl-scale-a').value = Math.max(40, Math.min(150, Number(sa) || 100));
+  $('pl-scale-b').value = Math.max(40, Math.min(150, Number(sb) || 100));
+  $('pl-shadow').checked = sh !== false;
+}
+
+async function loadProgram(timelineFile) {
+  if (!timelineFile) return;
+  const audio = $('audio-el');
+  audio.pause(); $('btn-play').textContent = '▶ 再生';
+
+  const res = await fetch(`/recordings/${encodeURIComponent(timelineFile)}`);
+  if (!res.ok) return alert('タイムラインの読み込みに失敗しました。');
+  timeline = await res.json();
+  activeIdx = -1; revealedMaxIdx = -1;
+
+  applyStageControlsForTimeline();
+
+  audio.src = `/recordings/${encodeURIComponent(timeline.audioFile)}`;
+  audio.playbackRate = Number($('speed-select').value) || 1.0;
+
+  $('time-cur').textContent = '00:00';
+  $('time-dur').textContent = formatTime(timeline.durationSec || 0);
+  $('seek-bar').max = timeline.durationSec || 100;
+  $('seek-bar').value = 0;
+  $('btn-prev').disabled = false; $('btn-next').disabled = false;
+
+  updateStageForIndex(-1);
+  renderBacklog(false);
+}
+
+function updateSortButtonUi() {
+  $('btn-sort-order').textContent = sortNewestTop ? '⬆ 上が最新' : '⬇ 下が最新';
+}
+
+function jumpToEntry(idx) {
+  if (!timeline || !timeline.entries.length) return;
+  const clamped = Math.max(0, Math.min(timeline.entries.length - 1, idx));
+  const audio = $('audio-el');
+  audio.currentTime = timeline.entries[clamped].startSec;
+  if (clamped > revealedMaxIdx) revealedMaxIdx = clamped;
+  activeIdx = clamped;
+  updateStageForIndex(activeIdx);
+  renderBacklog(true);
+  if (audio.paused) { audio.play(); $('btn-play').textContent = '⏸ 一時停止'; }
+}
+
+async function initData(autoFile = '') {
+  const [astRes, cfgRes] = await Promise.all([
+    fetch('/api/assets').then(r => r.json()).catch(() => ({ dirNames: [], imageDirs: {}, backgrounds: [], recordings: [] })),
+    fetch('/api/config').then(r => r.json()).catch(() => ({}))
+  ]);
+  assets = astRes; appConfig = cfgRes || {};
+  recordings = (astRes.recordings || []).filter(f => f.hasTimeline);
+
+  const sel = $('prog-select');
+  if (!recordings.length) {
+    sel.innerHTML = '<option value="">タイムライン付きの番組がありません</option>';
+  } else {
+    sel.innerHTML = recordings.map(r => {
+      const dur = r.durationSec ? ` (${formatTime(r.durationSec)})` : '';
+      const label = r.title ? `${r.filename}｜${r.title}${dur}` : `${r.filename}${dur}`;
+      return `<option value="${escapeHtml(r.timelineFile)}">${escapeHtml(label)}</option>`;
+    }).join('');
+  }
+
+  const bgSel = $('bg-select');
+  const prevBg = bgSel.value;
+  bgSel.innerHTML = '<option value="">初期背景：ダークスタジオ(標準)</option>' +
+    (assets.backgrounds || []).map(b => `<option value="${escapeHtml(b)}">初期背景：${escapeHtml(b)}</option>`).join('');
+  if (prevBg && (assets.backgrounds || []).includes(prevBg)) bgSel.value = prevBg;
+
+  if (recordings.length) {
+    const target = (autoFile && recordings.some(r => r.timelineFile === autoFile)) ? autoFile : recordings[0].timelineFile;
+    sel.value = target;
+    await loadProgram(target);
+  }
+}
+
+$('prog-select').addEventListener('change', (e) => loadProgram(e.target.value));
+$('btn-reload').addEventListener('click', () => initData($('prog-select').value));
+$('bg-select').addEventListener('change', () => resolveStageBgAtIndex(activeIdx));
+$('pl-scale-a').addEventListener('input', () => updateStageForIndex(activeIdx));
+$('pl-scale-b').addEventListener('input', () => updateStageForIndex(activeIdx));
+$('pl-shadow').addEventListener('change', () => updateStageForIndex(activeIdx));
+
+$('btn-play').addEventListener('click', () => {
+  const audio = $('audio-el');
+  if (!audio.src) return;
+  if (audio.paused) { audio.play(); $('btn-play').textContent = '⏸ 一時停止'; }
+  else { audio.pause(); $('btn-play').textContent = '▶ 再生'; }
+});
+$('btn-prev').addEventListener('click', () => jumpToEntry(Math.max(0, activeIdx - 1)));
+$('btn-next').addEventListener('click', () => jumpToEntry(activeIdx + 1));
+$('speed-select').addEventListener('change', (e) => { $('audio-el').playbackRate = Number(e.target.value) || 1.0; });
+$('chk-bob').addEventListener('change', () => updateStageForIndex(activeIdx));
+$('seek-bar').addEventListener('input', (e) => { $('time-cur').textContent = formatTime(Number(e.target.value)); });
+$('seek-bar').addEventListener('change', (e) => { $('audio-el').currentTime = Number(e.target.value) || 0; syncPlaybackPosition(true); });
+
+$('audio-el').addEventListener('loadedmetadata', () => {
+  const dur = $('audio-el').duration || timeline?.durationSec || 0;
+  $('seek-bar').max = dur; $('time-dur').textContent = formatTime(dur);
+});
+$('audio-el').addEventListener('timeupdate', () => syncPlaybackPosition(false));
+$('audio-el').addEventListener('ended', () => { $('btn-play').textContent = '▶ 再生'; });
+
+$('btn-sort-order').addEventListener('click', () => {
+  sortNewestTop = !sortNewestTop;
+  localStorage.setItem('shabekami_log_newest_top', sortNewestTop ? '1' : '0');
+  updateSortButtonUi(); renderBacklog(true);
+});
+$('btn-copy-sub').addEventListener('click', () => copyTextSafe($('sub-text').textContent));
+$('log-list').addEventListener('click', (e) => {
+  const copyBtn = e.target.closest('.log-copy-btn');
+  if (copyBtn) {
+    e.stopPropagation();
+    const idx = Number(copyBtn.dataset.copyIdx);
+    if (timeline?.entries?.[idx]) copyTextSafe(timeline.entries[idx].display);
+    return;
+  }
+  const sel = window.getSelection();
+  if (sel && sel.toString().trim().length > 0) return;
+  const item = e.target.closest('.log-item');
+  if (item) jumpToEntry(Number(item.dataset.idx));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement?.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); $('btn-play').click(); }
+  else if (e.code === 'ArrowLeft') { e.preventDefault(); jumpToEntry(Math.max(0, activeIdx - 1)); }
+  else if (e.code === 'ArrowRight') { e.preventDefault(); jumpToEntry(activeIdx + 1); }
+});
+
+updateSortButtonUi();
+const urlParamFile = urlParams.get('file') || '';
+initData(urlParamFile);
+</script>
+</body>
+</html>

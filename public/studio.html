@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>しゃべかみ Studio</title>
+<link rel="stylesheet" href="/studio.css">
+</head>
+<body class="light">
+<div class="container">
+  <header class="topbar">
+    <div class="brand">
+      <h1>しゃべかみ Studio</h1>
+      <span class="pill" id="tts-status">声エンジン確認中...</span>
+      <button type="button" id="btn-refresh">🔄 再確認</button>
+      <a href="/player" target="_blank"><button type="button" class="player-btn">🎬 紙芝居プレイヤー</button></a>
+      <button type="button" id="btn-theme-toggle" title="明るい画面と暗い画面を切り替えます">🌙 ダーク切替</button>
+    </div>
+    <div class="preset-bar" id="preset-bar"></div>
+  </header>
+
+  <div class="main-grid">
+    <!-- 左：台本制作・エディタ・背景/BGM設定・収録＆出力 -->
+    <div class="card">
+      <div class="card-title">
+        <span>台本づくり ＆ 収録スタジオ</span>
+        <span style="font-size:11px; color:var(--muted);" id="queue-info">待機中</span>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" id="tab-batch">📀 台本・一括収録</button>
+        <button type="button" class="tab-btn" id="tab-script">📝 サクッと再生</button>
+        <button type="button" class="tab-btn" id="tab-auto">📻 ライブ無限</button>
+        <button type="button" class="tab-btn" id="tab-dict">📖 辞書(dict)</button>
+      </div>
+
+      <div id="panel-batch" style="display:flex; flex-direction:column; gap:10px;">
+        <div class="box">
+          <div class="row">
+            <label style="flex:1;">制作モード
+              <select id="gen-mode">
+                <option value="explain">解説・紹介動画（資料をもとに説明）</option>
+                <option value="radio">雑談・キャラ語りラジオ</option>
+                <option value="custom">カスタム（自由指示）</option>
+              </select>
+            </label>
+            <label style="flex:0.8;">長さ目安
+              <select id="batch-len">
+                <option value="1" selected>短め (約5〜10分 / 20セリフ)</option>
+                <option value="3">中 (約15〜20分 / 60セリフ)</option>
+                <option value="5">長め (約30分 / 100セリフ)</option>
+              </select>
+            </label>
+          </div>
+
+          <label>テーマ・切り口（雑談で空欄＝設定.mdおまかせ / 解説では紹介のポイント）
+            <input type="text" id="batch-theme" placeholder="例：ツールの導入手順とおすすめポイントを3分で紹介">
+          </label>
+
+          <div id="doc-area" style="display:flex; flex-direction:column; gap:6px;">
+            <div class="row">
+              <label style="flex:1.4;">解説・参考資料ファイル (docs/ または chars/)
+                <select id="doc-file"></select>
+              </label>
+              <label class="file-btn" style="flex:0.65;">
+                📄 資料.md追加
+                <input type="file" id="doc-upload-input" accept=".md,.txt">
+              </label>
+            </div>
+            <label>資料メモ直接貼り付け（ファイルと併用も可・空でもOK）
+              <textarea id="doc-text" rows="2" placeholder="マニュアルの一部やREADMEのメモをそのまま貼り付けても使えます。"></textarea>
+            </label>
+          </div>
+
+          <div class="row">
+            <button type="button" class="play" id="btn-gen-long">🤖 AIで台本生成</button>
+            <button type="button" class="stop" id="btn-gen-abort" disabled style="flex:0.45;">中止</button>
+            <button type="button" id="btn-save-scripts-dir" style="flex:0.9;">📁 scripts/ に保存</button>
+            <label class="file-btn" style="flex:0.7;">
+              📂 読込
+              <input type="file" id="script-file-input" accept=".json,.txt">
+            </label>
+          </div>
+          <div class="gen-status-line" id="gen-status-line"></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <div style="display:flex; gap:5px;">
+            <button type="button" class="active mini-btn" id="btn-view-list">✏️ 行エディタ (手動/手直し)</button>
+            <button type="button" class="mini-btn" id="btn-view-text">📝 テキスト一括</button>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" class="mini-btn" id="btn-add-line">＋ セリフ追加</button>
+            <button type="button" class="mini-btn" id="btn-apply-ruby" title="[漢字/よみ] タグをdict.txtへ自動登録して綺麗に整形します">🏷️ [文字/ルビ]変換＆辞書登録</button>
+            <button type="button" class="mini-btn" id="btn-dl-json">💾 JSON保存</button>
+          </div>
+        </div>
+
+        <div id="editor-list-wrap" class="editor-list"></div>
+        <div id="editor-text-wrap" style="display:none;">
+          <textarea id="batch-script" rows="16" placeholder="形式例：&#10;高殻るい: [高殻るい/こうかくるい] の新ツール解説を始めます。&#10;かにくん: よろしくおねがいします！ 😄"></textarea>
+        </div>
+
+        <!-- キャラクター立ち絵 ＆ 背景設定欄 -->
+        <div class="box">
+          <div class="sub-section-title">
+            <span>🖼️ 背景・キャラクター立ち絵設定</span>
+            <span style="font-size:10.5px; color:var(--muted); font-weight:400;">紙芝居・MP4動画の両方に反映（右上の💾 設定保存で記憶）</span>
+          </div>
+          <div class="row">
+            <label style="flex:1.4;">初期背景（番組スタート時の背景 / 行ごとに途中切替も可）
+              <select id="stage-bg-file"></select>
+            </label>
+            <label class="file-btn" style="flex:0.75;">
+              🖼️ 背景画像を追加
+              <input type="file" id="bg-upload-input" accept="image/*">
+            </label>
+          </div>
+          <div class="row">
+            <label>キャラA 立ち絵サイズ: <strong id="stage-scale-a-val" style="color:var(--a-col);">100%</strong>
+              <input type="range" id="stage-scale-a" min="40" max="150" step="5" value="100">
+            </label>
+            <label>キャラB 立ち絵サイズ: <strong id="stage-scale-b-val" style="color:var(--b-col);">100%</strong>
+              <input type="range" id="stage-scale-b" min="40" max="150" step="5" value="100">
+            </label>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="stage-shadow" checked>
+            <span>立ち絵に影（ドロップシャドウ）を付ける</span>
+          </label>
+        </div>
+
+        <!-- BGM設定欄 -->
+        <div class="box">
+          <div class="sub-section-title">
+            <span>🎵 BGM設定</span>
+            <span class="bgm-badge" id="bgm-selected-label">選択中: bgm/ フォルダからランダム</span>
+          </div>
+          <div class="row">
+            <label style="flex:1.05;">BGMの選び方
+              <select id="bgm-mode-select"></select>
+            </label>
+            <label class="file-btn" style="flex:1.25;">
+              📂 BGMファイル読み込み (.mp3/.wav/.m4a/.ogg/.flac/.aac)
+              <input type="file" id="bgm-input" accept=".mp3,.wav,.m4a,.ogg,.flac,.aac,audio/*">
+            </label>
+          </div>
+          <div class="row" style="align-items:center;">
+            <button type="button" id="btn-bgm-toggle" style="flex:0.55;" disabled>▶ 試聴</button>
+            <label style="flex:1.45;">試聴音量
+              <input type="range" id="bgm-vol" min="0" max="1" step="0.01" value="0.06">
+            </label>
+          </div>
+          <div class="bgm-note">
+            ※ 本番出力時の声・BGMの音量バランスを変更したい場合は、右側設定欄の『一括収録の音量バランス』を調整して「💾 設定保存」し、再度収録してください。
+          </div>
+        </div>
+
+        <!-- 収録＆出力開始エリア -->
+        <div class="box">
+          <div class="row">
+            <button type="button" class="rec" id="btn-rec-start" style="flex:1.5;">🎙️ この台本を一括収録（MP3＋タイムライン）</button>
+            <button type="button" class="stop" id="btn-rec-cancel" disabled style="flex:0.5;">収録中断</button>
+          </div>
+
+          <div class="prog-wrap">
+            <div style="display:flex; justify-content:space-between; font-size:12px;">
+              <span id="rec-status-text">待機中</span>
+              <span id="rec-count-text">0 / 0</span>
+            </div>
+            <div class="prog-bg"><div class="prog-fill" id="rec-prog-fill"></div></div>
+          </div>
+
+          <div class="output-actions">
+            <button type="button" class="player-btn output-main-btn" id="btn-open-player-main">🎬 紙芝居プレイヤーで再生する</button>
+            <button type="button" class="output-sub-btn" id="btn-make-mp4-main">🎥 MP4動画に書き出す</button>
+          </div>
+          <div id="video-status-line" style="font-size:11.5px; color:var(--ok); min-height:16px; font-weight:600;"></div>
+
+          <div style="border-top:1px solid var(--border); padding-top:8px; display:flex; flex-direction:column; gap:6px;">
+            <div style="font-size:12px; font-weight:700; color:var(--text-sub);">収録済み番組（recordings\）</div>
+            <audio id="rec-player" controls style="width:100%; height:34px;"></audio>
+            <div class="rec-list" id="rec-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-script" style="display:none; flex-direction:column; gap:8px;">
+        <label>短いセリフをテスト再生
+          <textarea id="script-input" rows="6">A: お疲れさまです、[高殻るい/こうかくるい] です。
+B: かにくんです！今日は解説動画のテストですね 😄</textarea>
+        </label>
+        <div class="row">
+          <button type="button" class="play" id="btn-play-script">▶ 再生</button>
+          <button type="button" class="stop" id="btn-stop-1" disabled>⏹ 停止</button>
+          <button type="button" id="btn-skip-1" disabled>⏭ 次へ</button>
+        </div>
+      </div>
+
+      <div id="panel-auto" style="display:none; flex-direction:column; gap:8px;">
+        <label>ライブテーマ（設定中のモードが適用されます）
+          <input type="text" id="theme-input" placeholder="例：最近気になったツールや料理の雑談">
+        </label>
+        <div class="row">
+          <input type="text" id="otayori-input" placeholder="📮 お便り・割り込み話題" style="flex:2;">
+          <button type="button" id="btn-send-otayori" style="flex:0.7;">投函</button>
+        </div>
+        <div class="row">
+          <button type="button" class="play" id="btn-play-auto">▶ ライブ開始</button>
+          <button type="button" class="stop" id="btn-stop-2" disabled>⏹ 停止</button>
+          <button type="button" id="btn-skip-2" disabled>⏭ 次へ</button>
+        </div>
+      </div>
+
+      <div id="panel-dict" style="display:none; flex-direction:column; gap:8px;">
+        <div style="font-size:12px; color:var(--muted);">
+          1行に「<b>元の文字=読ませたい文字</b>」と書きます（<code>#</code>始まりはメモ）。台本で <code>[漢字/よみ]</code> を使うとここに自動追記されます。
+        </div>
+        <textarea id="dict-editor" rows="13"></textarea>
+        <div class="row">
+          <button type="button" id="btn-load-dict">🔄 最新を再読込</button>
+          <button type="button" class="play" id="btn-save-dict">💾 dict.txt を保存</button>
+        </div>
+      </div>
+
+      <div class="status-line" id="status-line">準備OKです。</div>
+      <div class="log-area" id="log-area" style="display:none;"></div>
+      <audio id="bgm-audio" loop></audio>
+    </div>
+
+    <!-- 右：声エンジン・キャラ・立ち絵・全体設定 -->
+    <div class="card">
+      <div class="card-title">
+        <span>声エンジン・出演キャラ ＆ 全体設定</span>
+        <div style="display:flex; gap:6px;">
+          <label class="file-btn" style="padding:4px 8px; font-size:11.5px;">
+            📄 キャラ.md追加
+            <input type="file" id="char-upload-input" accept=".md,.txt">
+          </label>
+          <button type="button" id="btn-save-config" style="padding:4px 10px; font-size:11.5px; background:#059669; border-color:#059669; color:#fff;">💾 設定保存</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="row">
+          <label style="flex:1.2;">声エンジン (TTS)
+            <select id="tts-engine">
+              <option value="openjtalk">OpenJTalk (軽量・説明動画向け / :5050)</option>
+              <option value="irodori">Irodori-TTS (高品質・感情絵文字向け / :8088)</option>
+              <option value="voicevox">VOICEVOX (ローカルAPI連携 / :50021)</option>
+            </select>
+          </label>
+          <label style="flex:1;">接続URL
+            <input type="text" id="tts-url" placeholder="http://127.0.0.1:5050">
+          </label>
+        </div>
+        <div id="irodori-dir-wrap" style="display:none;">
+          <label>Irodori-TTS-Server フォルダ（空欄なら自動探索）
+            <input type="text" id="tts-irodori-dir" placeholder="空欄で自動検出">
+          </label>
+        </div>
+      </div>
+
+      <!-- キャラA -->
+      <div class="box char-box" id="char-box-a">
+        <div class="row">
+          <label style="flex:1.4;">キャラA 名前<input type="text" id="a-name"></label>
+          <label style="flex:1.2;">キャラ設定.md<select id="a-file"></select></label>
+          <label style="flex:0.42; min-width:46px;">色<input type="color" id="a-color"></label>
+        </div>
+        <div class="row" id="a-oj-panel">
+          <label style="flex:1.6;">OpenJTalk 声 (.htsvoice)<select id="a-oj-voice"></select></label>
+          <label style="flex:0.5; min-width:52px;">半音<input type="number" id="a-oj-tone" step="0.5" min="-8" max="8"></label>
+          <label style="flex:0.5; min-width:52px;">クリア<input type="number" id="a-oj-alpha" step="0.02" min="0.3" max="0.7"></label>
+          <label style="flex:0.5; min-width:52px;">抑揚<input type="number" id="a-oj-gv" step="0.05" min="0.2" max="1.8"></label>
+          <label style="flex:0.5; min-width:52px;">話速<input type="number" id="a-speed-oj" step="0.05" min="0.5" max="1.8"></label>
+        </div>
+        <div id="a-iro-panel" style="display:none; flex-direction:column; gap:6px;">
+          <div class="row">
+            <label style="flex:1.5;">Irodori 声<select id="a-iro-voice"></select></label>
+            <label style="flex:0.55;">seed<input type="number" id="a-iro-seed" placeholder="任意"></label>
+            <label style="flex:0.55;">話速<input type="number" id="a-speed-iro" step="0.05" min="0.5" max="1.8"></label>
+          </div>
+          <label id="a-iro-cap-wrap">声の特徴(none時)<input type="text" id="a-iro-caption" placeholder="落ち着いた男性の声"></label>
+        </div>
+        <div class="row" id="a-vv-panel" style="display:none;">
+          <label style="flex:1.8;">VOICEVOX スピーカー<select id="a-vv-speaker"></select></label>
+          <label style="flex:0.5;">話速<input type="number" id="a-speed-vv" step="0.05" min="0.5" max="1.8"></label>
+        </div>
+        <div class="row">
+          <label style="flex:2;">口調メモ（任意）<input type="text" id="a-prompt"></label>
+          <button type="button" id="btn-test-a" style="flex:0.5; min-width:74px;">🎤 試聴</button>
+        </div>
+
+        <div class="img-section" id="img-sec-a">
+          <div class="row">
+            <label style="flex:1.2;">立ち絵フォルダ (images/)<select id="a-image-dir"></select></label>
+            <label class="file-btn" style="flex:0.85;">
+              📂 画像まとめ読込
+              <input type="file" id="a-img-upload" accept="image/*" multiple>
+            </label>
+            <button type="button" id="a-img-save" style="flex:0.8;">💾 立ち絵保存</button>
+          </div>
+          <div class="pool-wrap" id="a-pool-wrap" data-side="A"></div>
+          <div class="img-help-text">
+            ※ 表情枠どうしをドラッグ（またはクリックで順番に選択）で画像を入れ替えられます ／ カーソルを乗せると拡大表示
+          </div>
+          <div class="slot-grid" id="a-slot-grid"></div>
+        </div>
+      </div>
+
+      <!-- キャラB -->
+      <div class="box char-box" id="char-box-b">
+        <div class="row">
+          <label style="flex:1.4;">キャラB 名前<input type="text" id="b-name"></label>
+          <label style="flex:1.2;">キャラ設定.md<select id="b-file"></select></label>
+          <label style="flex:0.42; min-width:46px;">色<input type="color" id="b-color"></label>
+        </div>
+        <div class="row" id="b-oj-panel">
+          <label style="flex:1.6;">OpenJTalk 声 (.htsvoice)<select id="b-oj-voice"></select></label>
+          <label style="flex:0.5; min-width:52px;">半音<input type="number" id="b-oj-tone" step="0.5" min="-8" max="8"></label>
+          <label style="flex:0.5; min-width:52px;">クリア<input type="number" id="b-oj-alpha" step="0.02" min="0.3" max="0.7"></label>
+          <label style="flex:0.5; min-width:52px;">抑揚<input type="number" id="b-oj-gv" step="0.05" min="0.2" max="1.8"></label>
+          <label style="flex:0.5; min-width:52px;">話速<input type="number" id="b-speed-oj" step="0.05" min="0.5" max="1.8"></label>
+        </div>
+        <div id="b-iro-panel" style="display:none; flex-direction:column; gap:6px;">
+          <div class="row">
+            <label style="flex:1.5;">Irodori 声<select id="b-iro-voice"></select></label>
+            <label style="flex:0.55;">seed<input type="number" id="b-iro-seed" placeholder="任意"></label>
+            <label style="flex:0.55;">話速<input type="number" id="b-speed-iro" step="0.05" min="0.5" max="1.8"></label>
+          </div>
+          <label id="b-iro-cap-wrap">声の特徴(none時)<input type="text" id="b-iro-caption" placeholder="親しみやすい声"></label>
+        </div>
+        <div class="row" id="b-vv-panel" style="display:none;">
+          <label style="flex:1.8;">VOICEVOX スピーカー<select id="b-vv-speaker"></select></label>
+          <label style="flex:0.5;">話速<input type="number" id="b-speed-vv" step="0.05" min="0.5" max="1.8"></label>
+        </div>
+        <div class="row">
+          <label style="flex:2;">口調メモ（任意）<input type="text" id="b-prompt"></label>
+          <button type="button" id="btn-test-b" style="flex:0.5; min-width:74px;">🎤 試聴</button>
+        </div>
+
+        <div class="img-section" id="img-sec-b">
+          <div class="row">
+            <label style="flex:1.2;">立ち絵フォルダ (images/)<select id="b-image-dir"></select></label>
+            <label class="file-btn" style="flex:0.85;">
+              📂 画像まとめ読込
+              <input type="file" id="b-img-upload" accept="image/*" multiple>
+            </label>
+            <button type="button" id="b-img-save" style="flex:0.8;">💾 立ち絵保存</button>
+          </div>
+          <div class="pool-wrap" id="b-pool-wrap" data-side="B"></div>
+          <div class="img-help-text">
+            ※ 表情枠どうしをドラッグ（またはクリックで順番に選択）で画像を入れ替えられます ／ カーソルを乗せると拡大表示
+          </div>
+          <div class="slot-grid" id="b-slot-grid"></div>
+        </div>
+      </div>
+
+      <div class="row">
+        <label>立場・間柄
+          <select id="rel-pos">
+            <option value="解説役と相棒・聞き手">解説役と相棒・聞き手</option>
+            <option value="お頭と相棒（主従・敬語あり）">お頭と相棒（主従・敬語あり）</option>
+            <option value="同級生・対等">同級生・対等</option>
+            <option value="先輩・後輩">先輩・後輩</option>
+            <option value="好敵手・ライバル">好敵手・ライバル</option>
+            <option value="師弟">師弟</option>
+          </select>
+        </label>
+        <label>関係フェーズ
+          <select id="rel-mood">
+            <option value="友情・相棒（信頼し合う仲）">友情・相棒</option>
+            <option value="意識し始め・片想い">意識し始め・片想い</option>
+            <option value="恋人同士（恋愛）">恋人同士（恋愛）</option>
+            <option value="同棲・結婚後">同棲・結婚後</option>
+          </select>
+        </label>
+      </div>
+      <label>関係補足メモ<input type="text" id="rel-note"></label>
+
+      <div class="box">
+        <div style="font-size:11.5px; font-weight:700; display:flex; justify-content:space-between;">
+          <span>🔊 一括収録の音量バランス</span>
+          <span style="font-size:10.5px; color:var(--muted); font-weight:400;">変更後「💾 設定保存」</span>
+        </div>
+        <div class="row">
+          <label>キャラ声基準: <strong id="audio-voice-pct-val" style="color:var(--ok);">100%</strong>
+            <input type="range" id="audio-voice-pct" min="50" max="200" step="5" value="100">
+          </label>
+          <label>BGM音量: <strong id="audio-bgm-pct-val" style="color:var(--b-col);">100%</strong>
+            <input type="range" id="audio-bgm-pct" min="0" max="200" step="5" value="100">
+          </label>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="row">
+          <label>AIエンジン
+            <select id="llm-provider">
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">ローカルLLM (LM Studio / Ollama)</option>
+            </select>
+          </label>
+          <label style="flex:1.5;">モデル名（カンマ区切りで予備指定）
+            <input type="text" id="llm-model">
+          </label>
+        </div>
+        <div class="row">
+          <label id="llm-url-wrap">ローカルURL<input type="text" id="llm-url"></label>
+          <label>APIキー（ローカル時は空欄OK）<input type="password" id="llm-key" placeholder="Gemini APIキー"></label>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="use-emoji" checked>
+          <span>感情絵文字（😄 😏 😤 等）を使う（立ち絵・カードの表情切替にも使われます）</span>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="img-hover-preview">
+  <img id="img-hover-img" src="" alt="">
+  <div id="img-hover-cap"></div>
+</div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
